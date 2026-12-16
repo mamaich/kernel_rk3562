@@ -1427,6 +1427,38 @@ static int rk817_charge_get_otg5v_regulator(struct rk817_charger *charge)
 }
 
 #ifdef CONFIG_OF
+/*
+ * RG52 Mini, board revision B (the HUSB311 Type-C chip, which our U-Boot
+ * reports in /chosen/rg52,typec-probe): an "rg52,revb-<name>" property of
+ * this node replaces <name>, as the factory's v14 device tree differs from
+ * revision A's v10 (rk817_battery.c says more).
+ */
+static bool rk817_charge_rg52_revb(void)
+{
+	struct device_node *chosen = of_find_node_by_path("/chosen");
+	u32 found = 0;
+
+	if (!chosen)
+		return false;
+	of_property_read_u32_index(chosen, "rg52,typec-probe", 0, &found);
+	of_node_put(chosen);
+	return found == 1;
+}
+
+static void rk817_charge_rg52_revb_u32(struct device *dev,
+				       struct device_node *np,
+				       const char *name, u32 *val)
+{
+	char prop[48];
+	u32 v;
+
+	snprintf(prop, sizeof(prop), "rg52,revb-%s", name);
+	if (of_property_read_u32(np, prop, &v))
+		return;
+	dev_info(dev, "board revision B: %s %u -> %u\n", name, *val, v);
+	*val = v;
+}
+
 static int rk817_charge_parse_dt(struct rk817_charger *charge)
 {
 	struct charger_platform_data *pdata;
@@ -1505,6 +1537,13 @@ static int rk817_charge_parse_dt(struct rk817_charger *charge)
 				   &pdata->gate_function_disable);
 	if (ret < 0)
 		dev_err(dev, "gate_function_disable missing!\n");
+
+	if (rk817_charge_rg52_revb()) {
+		rk817_charge_rg52_revb_u32(dev, np, "max_chrg_voltage",
+					   &pdata->max_chrg_voltage);
+		rk817_charge_rg52_revb_u32(dev, np, "chrg_finish_cur",
+					   &pdata->chrg_finish_cur);
+	}
 
 	if (!is_battery_exist(charge))
 		pdata->virtual_power = 1;

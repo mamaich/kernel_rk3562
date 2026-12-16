@@ -266,6 +266,14 @@
 		charge_green_gpio = <&gpio3 RK_PA0 GPIO_ACTIVE_HIGH>;
 		moto_gpio = <&gpio3 RK_PA7 GPIO_ACTIVE_HIGH>;
 		moto_r_gpio = <&gpio3 RK_PB0 GPIO_ACTIVE_HIGH>;
+		/*
+		 * Board revision B (HUSB311 found by U-Boot, /chosen/rg52,typec-probe):
+		 * the factory's v14 device tree, which differs from revision A's v10
+		 * here and in the charger below only (rk817_battery.c). The values
+		 * above stay for revision A.
+		 */
+		rg52,revb-bat_res = <69>;
+		rg52,revb-power_off_thresd = <3400>;
 	};
 
 	charger {
@@ -276,6 +284,9 @@
 		max_chrg_voltage = <4300>;
 		chrg_term_mode = <0>;
 		chrg_finish_cur = <300>;
+		/* revision B, as in the battery node; the charger takes 50 mV steps, so 4.25 V */
+		rg52,revb-max_chrg_voltage = <4280>;
+		rg52,revb-chrg_finish_cur = <150>;
 		virtual_power = <0>;
 		dc_det_adc = <0>;
 		otg5v_suspend_enable = <1>;
