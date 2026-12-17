@@ -1649,14 +1649,22 @@ static void rk817_bat_not_first_pwron(struct rk817_battery_device *battery)
 		ocv_cap = rk817_bat_vol_to_cap(battery, ocv_vol);
 		pre_cap = ocv_cap;
 		battery->ocv_pre_dsoc = pre_soc;
-		battery->ocv_new_dsoc = ocv_soc;
-		if (abs(ocv_soc - pre_soc) >= battery->pdata->max_soc_offset) {
+		/*
+		 * ocv_soc is 0..100, dsoc and pre_soc are milli-percent (0..100000).
+		 * These two branches run only when U-Boot did not set the fuel
+		 * gauge up (ours does: "initialized yet.."); before, they compared
+		 * and stored the two scales as one. From Zenith (ROCKNIX for
+		 * RK3562, linux patch 017).
+		 */
+		battery->ocv_new_dsoc = ocv_soc * 1000;
+		if (abs(ocv_soc * 1000 - pre_soc) >=
+		    battery->pdata->max_soc_offset * 1000) {
 			battery->ocv_pre_dsoc = pre_soc;
-			battery->ocv_new_dsoc = ocv_soc;
+			battery->ocv_new_dsoc = ocv_soc * 1000;
 			battery->is_max_soc_offset = true;
 			BAT_INFO("trigger max soc offset, dsoc: %d -> %d\n",
-				 pre_soc, ocv_soc);
-			pre_soc = ocv_soc;
+				 pre_soc, ocv_soc * 1000);
+			pre_soc = ocv_soc * 1000;
 		}
 		BAT_INFO("OCV calib: cap=%d, rsoc=%d\n", ocv_cap, ocv_soc);
 	} else if (battery->pwroff_min > 0) {
@@ -1664,12 +1672,12 @@ static void rk817_bat_not_first_pwron(struct rk817_battery_device *battery)
 		ocv_soc = rk817_bat_vol_to_soc(battery, ocv_vol);
 		ocv_cap = rk817_bat_vol_to_cap(battery, ocv_vol);
 		battery->force_pre_dsoc = pre_soc;
-		battery->force_new_dsoc = ocv_soc;
-		if (abs(ocv_soc - pre_soc) >= 80) {
+		battery->force_new_dsoc = ocv_soc * 1000;
+		if (abs(ocv_soc * 1000 - pre_soc) >= 80 * 1000) {
 			battery->is_force_calib = true;
 			BAT_INFO("dsoc force calib: %d -> %d\n",
-				 pre_soc, ocv_soc);
-			pre_soc = ocv_soc;
+				 pre_soc, ocv_soc * 1000);
+			pre_soc = ocv_soc * 1000;
 			pre_cap = ocv_cap;
 		}
 	}
