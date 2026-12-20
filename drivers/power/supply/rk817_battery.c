@@ -1649,14 +1649,22 @@ static void rk817_bat_not_first_pwron(struct rk817_battery_device *battery)
 		ocv_cap = rk817_bat_vol_to_cap(battery, ocv_vol);
 		pre_cap = ocv_cap;
 		battery->ocv_pre_dsoc = pre_soc;
-		battery->ocv_new_dsoc = ocv_soc;
-		if (abs(ocv_soc - pre_soc) >= battery->pdata->max_soc_offset) {
+		/*
+		 * ocv_soc is 0..100, dsoc and pre_soc are milli-percent (0..100000).
+		 * These two branches run only when U-Boot did not set the fuel
+		 * gauge up (ours does: "initialized yet.."); before, they compared
+		 * and stored the two scales as one. From Zenith (ROCKNIX for
+		 * RK3562, linux patch 017).
+		 */
+		battery->ocv_new_dsoc = ocv_soc * 1000;
+		if (abs(ocv_soc * 1000 - pre_soc) >=
+		    battery->pdata->max_soc_offset * 1000) {
 			battery->ocv_pre_dsoc = pre_soc;
-			battery->ocv_new_dsoc = ocv_soc;
+			battery->ocv_new_dsoc = ocv_soc * 1000;
 			battery->is_max_soc_offset = true;
 			BAT_INFO("trigger max soc offset, dsoc: %d -> %d\n",
-				 pre_soc, ocv_soc);
-			pre_soc = ocv_soc;
+				 pre_soc, ocv_soc * 1000);
+			pre_soc = ocv_soc * 1000;
 		}
 		BAT_INFO("OCV calib: cap=%d, rsoc=%d\n", ocv_cap, ocv_soc);
 	} else if (battery->pwroff_min > 0) {
@@ -1664,12 +1672,12 @@ static void rk817_bat_not_first_pwron(struct rk817_battery_device *battery)
 		ocv_soc = rk817_bat_vol_to_soc(battery, ocv_vol);
 		ocv_cap = rk817_bat_vol_to_cap(battery, ocv_vol);
 		battery->force_pre_dsoc = pre_soc;
-		battery->force_new_dsoc = ocv_soc;
-		if (abs(ocv_soc - pre_soc) >= 80) {
+		battery->force_new_dsoc = ocv_soc * 1000;
+		if (abs(ocv_soc * 1000 - pre_soc) >= 80 * 1000) {
 			battery->is_force_calib = true;
 			BAT_INFO("dsoc force calib: %d -> %d\n",
-				 pre_soc, ocv_soc);
-			pre_soc = ocv_soc;
+				 pre_soc, ocv_soc * 1000);
+			pre_soc = ocv_soc * 1000;
 			pre_cap = ocv_cap;
 		}
 	}
@@ -1770,6 +1778,40 @@ static void rk817_bat_init_fg(struct rk817_battery_device *battery)
 	    battery->dsoc, battery->rsoc, battery->remain_cap,
 	    battery->voltage_avg, battery->voltage_sys, battery->qmax);
 	DBG("OCV_THRE_VOL: 0x%x", rk817_bat_field_read(battery, OCV_THRE_VOL));
+}
+
+/*
+ * RG52 Mini: the factory firmware carries a device tree for each board
+ * revision, and the two differ in four battery values (v10 for revision A,
+ * v14 for revision B, the board with the HUSB311 Type-C chip). Our U-Boot
+ * probes that chip and leaves its answer in /chosen/rg52,typec-probe, the
+ * first word 1 when the chip answered. Then an "rg52,revb-<name>" property of
+ * this node replaces <name>; with no such answer (another loader, revision A)
+ * the node's own values stay.
+ */
+static bool rk817_bat_rg52_revb(void)
+{
+	struct device_node *chosen = of_find_node_by_path("/chosen");
+	u32 found = 0;
+
+	if (!chosen)
+		return false;
+	of_property_read_u32_index(chosen, "rg52,typec-probe", 0, &found);
+	of_node_put(chosen);
+	return found == 1;
+}
+
+static void rk817_bat_rg52_revb_u32(struct device *dev, struct device_node *np,
+				    const char *name, u32 *val)
+{
+	char prop[48];
+	u32 v;
+
+	snprintf(prop, sizeof(prop), "rg52,revb-%s", name);
+	if (of_property_read_u32(np, prop, &v))
+		return;
+	dev_info(dev, "board revision B: %s %u -> %u\n", name, *val, v);
+	*val = v;
 }
 
 static int rk817_bat_parse_dt(struct rk817_battery_device *battery)
@@ -1922,6 +1964,12 @@ static int rk817_bat_parse_dt(struct rk817_battery_device *battery)
 					   &battery->is_register_chg_psy);
 		if (ret < 0 || !battery->is_register_chg_psy)
 			dev_err(dev, "not have to register chg psy!\n");
+	}
+
+	if (rk817_bat_rg52_revb()) {
+		rk817_bat_rg52_revb_u32(dev, np, "bat_res", &pdata->bat_res);
+		rk817_bat_rg52_revb_u32(dev, np, "power_off_thresd",
+					&pdata->pwroff_vol);
 	}
 
 	DBG("the battery dts info dump:\n"
